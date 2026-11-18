@@ -63,4 +63,4 @@ just release   # notarizes, publishes a GitHub release and bumps the Homebrew ca
 just deploy    # deploys site/public to fabaka.dev (Cloudflare Workers static assets)
 ```
 
-`just` wraps the Makefile, which does the actual build; `make uninstall` stops Fabaka and removes it. The site is plain HTML ([ADR 0003](docs/adr/0003-plain-html-site.md)); edit `site/public/index.html` directly. Work is tracked in beads (`bd`).
+`just` wraps the Makefile, which does the actual build; `make uninstall` stops Fabaka and removes it. The site is plain HTML ([ADR 0003](docs/adr/0003-plain-html-site.md)); edit `site/public/index.html` directly. Work is tracked in [GitHub issues](https://github.com/zmievsa/fabaka/issues).
