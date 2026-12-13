@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Run against an installed Fabaka on a Hyprland workspace without a fullscreen app.
+set -euo pipefail
+panel() { qs -c fabaka ipc call switcher "$@"; }
+cleanup() {
+  panel cancel || true
+  for pid in ${front:-} ${back:-}; do kill "$pid" 2>/dev/null || true; done
+}
+trap cleanup EXIT
+wait_for_focus() {
+  for attempt in {1..60}; do
+    if hyprctl -j activewindow | jq -e --argjson pid "$1" '.pid == $pid' >/dev/null; then return; fi
+    sleep 0.05
+  done
+  echo "Expected focus on PID $1" >&2
+  exit 1
+}
+switch_window() {
+  hyprctl eval 'hl.dispatch(hl.dsp.global("fabaka:next"))'
+  for attempt in {1..30}; do
+    if panel state | jq -e --arg name "$1" '.[1][.[0]][0] == $name' >/dev/null; then break; fi
+    sleep 0.05
+  done
+  panel state | jq -e --arg name "$1" '.[1][.[0]][0] == $name' >/dev/null || { panel state; exit 1; }
+  hyprctl eval 'hl.dispatch(hl.dsp.global("fabaka:commit"))'
+  wait_for_focus "$2"
+}
+
+foot -a FabakaCovered sleep 15 & back=$!
+wait_for_focus "$back"
+foot -F -a FabakaFullscreen sleep 15 & front=$!
+wait_for_focus "$front"
+sleep 0.3
+hyprctl -j clients | jq -e --argjson pid "$back" 'any(.[]; .pid == $pid and .acceptsInput == false)' >/dev/null
+switch_window FabakaCovered "$back"
+switch_window FabakaFullscreen "$front"

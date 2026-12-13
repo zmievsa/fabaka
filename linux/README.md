@@ -23,6 +23,8 @@ W requests a window close. Q uses the app's tray Quit action when available, oth
 
 ## Check or remove
 
+Run `./linux/test-fullscreen` on a workspace without a fullscreen app to test the installed switcher. It uses `foot` and `jq`, opens two temporary terminals, and checks that switching works in both directions when one covers the other.
+
 Run `./linux/test` from the repo to check installation and upgrades in a temporary config directory. For a desktop check, open windows on different workspaces. Tap Alt+Tab twice and confirm you return to the starting window without moving the pointer. Hold Alt+Tab, verify the list, then press Escape. Check `hyprctl configerrors` and `journalctl --user -u fabaka.service` if needed.
 
 To restart the panel, run `systemctl --user restart fabaka.service`.

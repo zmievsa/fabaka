@@ -17,7 +17,7 @@ ShellRoot {
     Connections {
         target: Hyprland
         function onRawEvent(event) {
-            if (/^(activewindowv2|openwindow|closewindow|movewindowv2|windowtitlev2)$/.test(event.name))
+            if (/^(activewindowv2|openwindow|closewindow|fullscreen|movewindowv2|windowtitlev2)$/.test(event.name))
                 refresh.restart()
         }
     }
@@ -35,8 +35,13 @@ ShellRoot {
         return keys.includes(appKey(t.id)) || keys.includes(appKey(t.title))
     }
     function snapshot() {
-        const rows = Hyprland.toplevels.values.map(t => t.lastIpcObject)
-            .filter(w => w && w.mapped && w.acceptsInput !== false && w.address
+        const clients = Hyprland.toplevels.values.map(t => t.lastIpcObject)
+        // Hyprland temporarily disables input to windows behind a fullscreen client.
+        const fullscreen = new Set(clients.filter(w => w?.mapped && w.fullscreen && w.workspace)
+            .map(w => w.workspace.id))
+        const rows = clients
+            .filter(w => w && w.mapped && w.address
+                && (w.acceptsInput !== false || fullscreen.has(w.workspace?.id))
                 && (!w.hidden || w.grouped?.length || w.workspace?.name === "special:minimized")
                 && !/^(fathom|video\.fathom\.electron|com\.mcafee\.mcafeesafarihost)$/i.test(w["class"]))
             .sort((a,b) => rank(a) - rank(b))
