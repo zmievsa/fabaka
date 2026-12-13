@@ -4,16 +4,16 @@ The Linux version runs on Omarchy with Lua-based Hyprland and Quickshell. It use
 
 ## Restore or update
 
-From a checkout, run `./linux/install` as your desktop user. From the Linux release archive, extract it and run `./install` in the extracted directory. You need Omarchy's existing `hypr/bindings.lua` and `hypr/autostart.lua`, plus `qs` and `hyprctl`.
+From a checkout, run `./linux/install` as your desktop user. From the Linux release archive, extract it and run `./install` in the extracted directory. You need Omarchy's existing `hypr/bindings.lua` and `hypr/autostart.lua`, plus `qs`, `hyprctl` and a systemd user session.
 
-The installer prints a backup directory, copies the files below, and adds one line each to the bindings and autostart files. It reloads Hyprland and starts Fabaka in a running session. Otherwise Fabaka starts at login. You can delete the checkout after installation.
+The installer prints a backup directory, copies the files below, and loads the bindings and enables a systemd user service. Upgrades remove the old direct launch from `autostart.lua`. It reloads Hyprland and starts Fabaka in a running session. Otherwise Fabaka starts at login. You can delete the checkout after installation.
 
 | File under `~/.config` or `$XDG_CONFIG_HOME` | Purpose |
 | --- | --- |
 | `quickshell/fabaka/shell.qml` | Window list, selection and actions |
 | `hypr/fabaka.lua` | Alt release, remote session exceptions and switching without cursor movement |
 | `hypr/bindings.lua` | Loads the module with `require("hypr.fabaka")` |
-| `hypr/autostart.lua` | Starts the panel with `o.launch_on_start("qs -n -c fabaka")` |
+| `systemd/user/fabaka.service` | Starts with the graphical session and restarts the panel if it exits |
 
 ## Use
 
@@ -23,6 +23,8 @@ W requests a window close. Q uses the app's tray Quit action when available, oth
 
 ## Check or remove
 
-Run `./linux/test` from the repo to check installation and upgrades in a temporary config directory. For a desktop check, open windows on different workspaces. Tap Alt+Tab twice and confirm you return to the starting window without moving the pointer. Hold Alt+Tab, verify the list, then press Escape. Check `hyprctl configerrors` and `qs -c fabaka log` if needed.
+Run `./linux/test` from the repo to check installation and upgrades in a temporary config directory. For a desktop check, open windows on different workspaces. Tap Alt+Tab twice and confirm you return to the starting window without moving the pointer. Hold Alt+Tab, verify the list, then press Escape. Check `hyprctl configerrors` and `journalctl --user -u fabaka.service` if needed.
 
-To remove Fabaka, delete the two lines shown above from bindings and autostart, run `hyprctl reload` and `qs -c fabaka kill`, then remove the two copied files.
+To restart the panel, run `systemctl --user restart fabaka.service`.
+
+To remove Fabaka, run `systemctl --user disable --now fabaka.service`, delete the `require("hypr.fabaka")` line from `bindings.lua` and run `hyprctl reload`. Remove the copied Lua module, QML file and service file, then run `systemctl --user daemon-reload`.

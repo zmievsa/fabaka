@@ -13,7 +13,9 @@ echo '-- personal startup' > "$hypr/autostart.lua"
 cp "$hypr/bindings.lua" "$tmp/expected"
 cp "$hypr/autostart.lua" "$tmp/startup"
 grep -Fxq 'require("hypr.fabaka")' "$tmp/expected"
-grep -Fxq 'o.launch_on_start("qs -n -c fabaka")' "$tmp/startup"
+units=$XDG_CONFIG_HOME/systemd/user
+cmp fabaka.service "$units/graphical-session.target.wants/fabaka.service"
+if grep -q fabaka "$tmp/startup"; then exit 1; fi
 grep -Fxq -- '-- personal bindings' "$tmp/expected"
 grep -Fxq -- '-- personal startup' "$tmp/startup"
 cmp fabaka.lua "$hypr/fabaka.lua"
@@ -23,6 +25,7 @@ cmp "$hypr/bindings.lua" "$tmp/expected"
 cmp "$hypr/autostart.lua" "$tmp/startup"
 echo '-- personal bindings' > "$hypr/bindings.lua"
 cat fabaka.lua >> "$hypr/bindings.lua"
+echo 'o.launch_on_start("qs -n -c fabaka")' >> "$hypr/autostart.lua"
 ./install
 cmp "$hypr/bindings.lua" "$tmp/expected"
 cmp "$hypr/autostart.lua" "$tmp/startup"

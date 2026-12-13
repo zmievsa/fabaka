@@ -5,6 +5,8 @@ cd -- "$(dirname -- "$0")"
 config=${XDG_CONFIG_HOME:-"$HOME/.config"}
 hypr=$config/hypr
 panel=$config/quickshell/fabaka
+units=$config/systemd/user
+wants=$units/graphical-session.target.wants
 bindings=$hypr/bindings.lua
 autostart=$hypr/autostart.lua
 loader='require("hypr.fabaka")'
@@ -24,26 +26,40 @@ fi
 
 backup=$(mktemp -d "$hypr/fabaka-backup.XXXXXXXX")
 echo "Backup: $backup"
-mkdir -p "$panel"
-for file in "$bindings" "$autostart" "$hypr/fabaka.lua" "$panel/shell.qml"; do
+mkdir -p "$panel" "$wants"
+for file in "$bindings" "$autostart" "$hypr/fabaka.lua" "$panel/shell.qml" "$units/fabaka.service"; do
   if [[ -f $file ]]; then cp -p "$file" "$backup/"; fi
 done
 
+install -m644 fabaka.service "$units/fabaka.service"
+# Enable in the selected config tree even when installing outside a running session.
+ln -sfn ../fabaka.service "$wants/fabaka.service"
 install -m644 shell.qml "$panel/shell.qml"
 install -m644 fabaka.lua "$hypr/fabaka.lua"
 if [[ -n $inline ]]; then
   head -n "$((inline-1))" "$backup/bindings.lua" > "$bindings"
 fi
 grep -Fxq "$loader" "$bindings" || printf '\n%s\n' "$loader" >> "$bindings"
-grep -Fxq "$start" "$autostart" || printf '\n%s\n' "$start" >> "$autostart"
+# Retire the old direct launch without touching other login commands.
+if grep -Fxq "$start" "$autostart"; then
+  awk -v old="$start" '$0 != old && $0 != "-- Cross-workspace Alt+Tab switcher."' "$backup/autostart.lua" > "$autostart"
+fi
 
 if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
+  systemctl --user daemon-reload
   hyprctl reload
   errors=$(hyprctl configerrors)
   if [[ -n $errors ]]; then
     printf '%s\n' "$errors" >&2
     exit 1
   fi
+  systemctl --user stop fabaka.service
   qs -c fabaka kill >/dev/null 2>&1 || true
-  qs -nd -c fabaka
+  systemctl --user start fabaka.service
+  for attempt in {1..40}; do
+    if qs -c fabaka ipc call switcher state >/dev/null 2>&1; then exit 0; fi
+    sleep 0.1
+  done
+  echo "Fabaka did not start. Check journalctl --user -u fabaka.service" >&2
+  exit 1
 fi

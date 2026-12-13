@@ -1,0 +1,13 @@
+[Unit]
+Description=Fabaka Alt+Tab window switcher
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+ConditionEnvironment=HYPRLAND_INSTANCE_SIGNATURE
+
+[Service]
+ExecStart=/usr/bin/qs -c fabaka
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=graphical-session.target
