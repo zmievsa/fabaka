@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+unset HYPRLAND_INSTANCE_SIGNATURE
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export XDG_CONFIG_HOME="$tmp/config"
+hypr=$XDG_CONFIG_HOME/hypr
+mkdir -p "$hypr"
+echo '-- personal bindings' > "$hypr/bindings.lua"
+echo '-- personal startup' > "$hypr/autostart.lua"
+./install
+cp "$hypr/bindings.lua" "$tmp/expected"
+cp "$hypr/autostart.lua" "$tmp/startup"
+grep -Fxq 'require("hypr.fabaka")' "$tmp/expected"
+grep -Fxq 'o.launch_on_start("qs -n -c fabaka")' "$tmp/startup"
+grep -Fxq -- '-- personal bindings' "$tmp/expected"
+grep -Fxq -- '-- personal startup' "$tmp/startup"
+cmp fabaka.lua "$hypr/fabaka.lua"
+cmp shell.qml "$XDG_CONFIG_HOME/quickshell/fabaka/shell.qml"
+./install
+cmp "$hypr/bindings.lua" "$tmp/expected"
+cmp "$hypr/autostart.lua" "$tmp/startup"
+echo '-- personal bindings' > "$hypr/bindings.lua"
+cat fabaka.lua >> "$hypr/bindings.lua"
+./install
+cmp "$hypr/bindings.lua" "$tmp/expected"
+cmp "$hypr/autostart.lua" "$tmp/startup"

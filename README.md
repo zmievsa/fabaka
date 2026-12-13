@@ -2,6 +2,8 @@
 
 [fabaka.dev](https://fabaka.dev)
 
+[Fabaka for Linux (Omarchy)](linux/README.md) uses Alt+Tab. The instructions below cover macOS.
+
 A personal ⌘Tab window switcher for macOS 26. It does what AltTab did for me, without screen capture, settings or a paid tier. Built after reading [MacTab](https://github.com/samuelcolvin/MacTab) and [AltTab](https://github.com/lwouis/alt-tab-macos).
 
 ## Behavior
