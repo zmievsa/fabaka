@@ -97,7 +97,7 @@ Window {
 }
 EOF
 
-qml6 "$tmp/stub.qml" >"$tmp/stub.log" 2>&1 &
+QT_FORCE_STDERR_LOGGING=1 qml6 "$tmp/stub.qml" >"$tmp/stub.log" 2>&1 &
 app_pid=$!
 wait_for_client "$app_pid"
 sleep 0.2
