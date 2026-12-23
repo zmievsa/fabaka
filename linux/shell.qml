@@ -29,10 +29,27 @@ ShellRoot {
         if (w.address === promoted) return -1
         return w.focusHistoryID >= 0 ? w.focusHistoryID : 999999
     }
-    function appKey(s) { return String(s || "").toLowerCase().split(".").pop().replace(/[^a-z0-9]/g,"") }
+    function norm(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]/g,"") }
+    function appKeys(s) {
+        const raw = String(s || "").toLowerCase().trim()
+        if (!raw) return []
+        const parts = raw.split(".").filter(Boolean)
+        const out = [norm(raw)]
+        const last = parts[parts.length - 1]
+        if (last && !/^(desktop|app|client|gui|bin|exe|application)$/.test(last))
+            out.push(norm(last))
+        if (parts.length >= 2)
+            out.push(norm(parts.slice(-2).join("")))
+        return out.filter(Boolean)
+    }
     function matchTray(w,t) {
-        const keys = [appKey(w["class"]),appKey(w.initialClass),appKey(w.name)].filter(Boolean)
-        return keys.includes(appKey(t.id)) || keys.includes(appKey(t.title))
+        const winKeys = new Set([
+            ...appKeys(w["class"]),
+            ...appKeys(w.initialClass),
+            ...appKeys(w.name)
+        ])
+        const tooltip = String(t.tooltipTitle || "").replace(/\s*\([^)]*\)\s*$/, "")
+        return [...appKeys(t.id), ...appKeys(t.title), ...appKeys(tooltip)].some(k => winKeys.has(k))
     }
     function snapshot() {
         const clients = Hyprland.toplevels.values.map(t => t.lastIpcObject)
@@ -91,42 +108,72 @@ ShellRoot {
         Quickshell.execDetached(["hyprctl","eval","o.fabaka_focus('" + w.address + "')"])
     }
 
-    // Use the app's own Quit menu if available. Otherwise request normal window
-    // closes so applications can still prompt to save changes.
+    // Quit terminates the application process (SIGTERM), matching macOS Cmd+Q.
+    // When a matching system-tray Quit menu exists, trigger it first and still
+    // fall back to SIGTERM if the menu fails or the process stays alive.
     QsMenuOpener { id: quitMenu; menu: root.quitTray?.menu || null }
     Timer {
         id: quitCheck
         property int attempts: 0
+        property int pid: 0
         property var fallback: []
         interval: 40; repeat: true
         onTriggered: {
             const item = quitMenu.children.values.find(m => /^(quit|exit|выход|выйти)(\s|$)/i.test(m.text.replace(/&/g,"")) && m.enabled)
-            if (item) item.triggered()
-            else if (++attempts < 12) return
-            else root.closeRows(fallback)
+            if (item) {
+                item.triggered()
+                if (pid > 1)
+                    Quickshell.execDetached(["sh", "-c", 'sleep 0.5; kill -0 "$1" 2>/dev/null && kill -TERM "$1" 2>/dev/null || true', "_", String(pid)])
+            } else if (++attempts < 8) {
+                return
+            } else {
+                root.terminateApp(pid, fallback)
+            }
             stop()
             root.quitTray = null
+            pid = 0
             fallback = []
         }
     }
     function closeRows(rows) {
-        for (const t of Hyprland.toplevels.values.slice()) {
-            const w = t.lastIpcObject
-            if (rows.some(r => r.address && r.address === w.address && r.pid === w.pid))
-                t.wayland?.close()
+        for (const r of rows) {
+            const t = Hyprland.toplevels.values.find(tl => tl.lastIpcObject?.address === r.address && tl.lastIpcObject?.pid === r.pid)
+            if (t?.wayland) t.wayland.close()
+            else if (/^0x[0-9a-f]+$/i.test(r.address || ""))
+                Quickshell.execDetached(["hyprctl", "dispatch", "closewindow", "address:" + r.address])
         }
+    }
+    function terminateApp(pid, rows) {
+        if (pid > 1) Quickshell.execDetached(["kill", "-TERM", String(pid)])
+        else closeRows(rows)
     }
     function removeSelected(quit) {
         const w = windows[selected]
-        if (!w || quitCheck.running) return
+        if (!w) return
         const rows = windows.filter(r => r === w || (quit && w.pid > 0 && r.pid === w.pid))
-        const tray = quit && SystemTray.items.values.find(t => matchTray(w,t))
-        if (tray && tray.hasMenu) {
-            quitTray = tray
-            quitCheck.fallback = rows
-            quitCheck.attempts = 0
-            quitCheck.start()
-        } else closeRows(rows)
+        if (quit) {
+            if (quitCheck.running) {
+                const pendingPid = quitCheck.pid
+                const pendingRows = quitCheck.fallback
+                quitCheck.stop()
+                quitTray = null
+                quitCheck.pid = 0
+                quitCheck.fallback = []
+                terminateApp(pendingPid, pendingRows)
+            }
+            const tray = SystemTray.items.values.find(t => matchTray(w,t))
+            if (tray && tray.hasMenu) {
+                quitTray = tray
+                quitCheck.pid = w.pid > 0 ? w.pid : 0
+                quitCheck.fallback = rows
+                quitCheck.attempts = 0
+                quitCheck.start()
+            } else {
+                terminateApp(w.pid, rows)
+            }
+        } else {
+            closeRows(rows)
+        }
         windows = windows.filter(r => !rows.includes(r))
         if (!windows.length) cancel()
         else {
@@ -137,9 +184,13 @@ ShellRoot {
     GlobalShortcut { appid: "fabaka"; name: "next"; onPressed: root.step(1) }
     GlobalShortcut { appid: "fabaka"; name: "prev"; onPressed: root.step(-1) }
     GlobalShortcut { appid: "fabaka"; name: "commit"; onPressed: root.accept() }
+    GlobalShortcut { appid: "fabaka"; name: "close"; onPressed: root.removeSelected(false) }
+    GlobalShortcut { appid: "fabaka"; name: "quit"; onPressed: root.removeSelected(true) }
     IpcHandler {
         target: "switcher"
         function cancel(): void { root.cancel() }
+        function close(): void { root.removeSelected(false) }
+        function quit(): void { root.removeSelected(true) }
         function state(): string {
             return JSON.stringify([root.selected,root.windows.map(w=>[w.name,w.workspace?.name,w.focusHistoryID]),panel.visible,list.count])
         }
@@ -171,8 +222,8 @@ ShellRoot {
                 case Qt.Key_Left: case Qt.Key_Up: case Qt.Key_Backtab: root.step(-1); break
                 case Qt.Key_Right: case Qt.Key_Down: root.step(1); break
                 case Qt.Key_Tab: root.step(e.modifiers & Qt.ShiftModifier ? -1 : 1); break
-                case Qt.Key_W: case 0x426: if (!e.isAutoRepeat) root.removeSelected(false); break
-                case Qt.Key_Q: case 0x419: if (!e.isAutoRepeat) root.removeSelected(true); break
+                case Qt.Key_W: case 0x426: case 0x446: if (!e.isAutoRepeat) root.removeSelected(false); break
+                case Qt.Key_Q: case 0x419: case 0x439: if (!e.isAutoRepeat) root.removeSelected(true); break
                 }
             }
             ListView {

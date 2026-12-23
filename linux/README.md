@@ -19,9 +19,11 @@ The installer prints a backup directory, copies the files below, and loads the b
 
 Tap Alt+Tab to return to the previous window. Hold Alt and press Tab or the arrow keys to move through the list. Shift+Tab goes backward. Release Alt, press Enter or click to select. Escape cancels. Super+Tab keeps cycling workspaces.
 
-W requests a window close. Q uses the app's tray Quit action when available, otherwise it requests that the windows belonging to the same process close. Background processes may remain. During a switch, Hyprland briefly disables animations and then restores the previous setting.
+W requests a window close. Q quits the selected app: it triggers the app's tray Quit action when available and terminates the process with `SIGTERM` (just like ⌘Q on macOS), so tray and background apps actually exit. Both Alt+Q/W and Super+Q/W are captured by Fabaka while the switcher is open. During a switch, Hyprland briefly disables animations and then restores the previous setting.
 
 ## Check or remove
+
+Run `./linux/test-quit` to verify that Q terminates an app that ignores window close (simulating close-to-tray behavior) while W only requests a window close, and that the `fabaka` submap captures Q/W bindings cleanly.
 
 Run `./linux/test-fullscreen` on a workspace without a fullscreen app to test the installed switcher. It uses `foot` and `jq`, opens two temporary terminals, and checks that switching works in both directions when one covers the other.
 

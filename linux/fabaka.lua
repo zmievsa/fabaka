@@ -5,15 +5,25 @@ hl.layer_rule({ match = { namespace = "^fabaka$" }, no_anim = true, animation = 
 -- Observe Alt at the compositor, including taps that finish before the panel maps.
 -- The raw key event precedes Hyprland updating its pressed-key list.
 local switching = false
-local function finish_switch()
+local function reset_switch()
   if not switching then return end
   switching = false
+  hl.dispatch(hl.dsp.submap("reset"))
+end
+local function finish_switch()
+  if not switching then return end
+  reset_switch()
   hl.dispatch(hl.dsp.global("fabaka:commit"))
 end
 hl.on("input.keyboard.key", function(code, _, state)
   if not switching or state ~= 0 then return end
   if (code == 64 and not hl.is_key_down(108)) or (code == 108 and not hl.is_key_down(64)) then
     finish_switch()
+  end
+end)
+hl.on("layer.closed", function(layer)
+  if layer.namespace == "fabaka" then
+    reset_switch()
   end
 end)
 
@@ -42,6 +52,7 @@ local function switcher(direction)
     end
     if not switching then
       switching = true
+      hl.dispatch(hl.dsp.submap("fabaka"))
       hl.timer(check_alt, { timeout = 25, type = "oneshot" })
     end
     hl.dispatch(hl.dsp.global("fabaka:" .. direction))
@@ -49,6 +60,20 @@ local function switcher(direction)
 end
 o.rebind("ALT + TAB", "Switch windows by recency", switcher("next"))
 o.rebind("ALT + SHIFT + TAB", "Switch windows in reverse", switcher("prev"))
+
+-- While switching, route Q/W (with Alt or Super, layout-independent via XKB keycodes)
+-- directly to Fabaka so Hyprland's SUPER+Q/W close binds never hijack them.
+-- Defined after o.rebind because Hyprland's unbind removes chords across all submaps.
+hl.define_submap("fabaka", function()
+  hl.bind("ALT + TAB", hl.dsp.global("fabaka:next"))
+  hl.bind("ALT + SHIFT + TAB", hl.dsp.global("fabaka:prev"))
+  hl.bind("ALT + code:24", hl.dsp.global("fabaka:quit"))
+  hl.bind("SUPER + code:24", hl.dsp.global("fabaka:quit"))
+  hl.bind("ALT + SUPER + code:24", hl.dsp.global("fabaka:quit"))
+  hl.bind("ALT + code:25", hl.dsp.global("fabaka:close"))
+  hl.bind("SUPER + code:25", hl.dsp.global("fabaka:close"))
+  hl.bind("ALT + SUPER + code:25", hl.dsp.global("fabaka:close"))
+end)
 -- Hyprland checks cursor warping during dispatch and animation on the next frame.
 -- Keep the changes local to a switch, including rapid consecutive taps.
 local restoreAnimation, generation = nil, 0

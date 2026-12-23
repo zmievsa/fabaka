@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Run against an installed Fabaka on Hyprland to verify Q terminates apps
+# (including close-ignoring/tray-like apps) while W only requests a window close.
+set -euo pipefail
+
+panel() { qs -c fabaka ipc call switcher "$@"; }
+
+tmp=$(mktemp -d)
+cleanup() {
+  panel cancel >/dev/null 2>&1 || true
+  hyprctl dispatch submap reset >/dev/null 2>&1 || true
+  for pid in ${app_pid:-} ${foot_pid:-}; do
+    kill "$pid" 2>/dev/null || true
+  done
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+wait_for_client() {
+  local pid=$1
+  for _ in {1..60}; do
+    if hyprctl -j clients | jq -e --argjson pid "$pid" 'any(.[]; .pid == $pid and .mapped)' >/dev/null; then
+      return 0
+    fi
+    sleep 0.05
+  done
+  echo "Expected mapped client for PID $pid" >&2
+  exit 1
+}
+
+wait_for_exit() {
+  local pid=$1
+  for _ in {1..60}; do
+    if ! kill -0 "$pid" 2>/dev/null; then return 0; fi
+    sleep 0.05
+  done
+  echo "Expected PID $pid to exit" >&2
+  exit 1
+}
+
+select_window() {
+  local match=$1
+  panel cancel >/dev/null 2>&1 || true
+  for _ in {1..40}; do
+    hyprctl eval 'hl.dispatch(hl.dsp.global("fabaka:next"))' >/dev/null
+    sleep 0.05
+    if panel state | jq -e --arg m "$match" '.[1][.[0]][0] | ascii_downcase | contains($m)' >/dev/null 2>&1; then
+      return 0
+    fi
+  done
+  echo "Could not select window matching '$match'. State: $(panel state)" >&2
+  exit 1
+}
+
+# 1. Verify Hyprland config has no errors and fabaka submap binds Q/W (code:24/25)
+#    for both Alt and Super so Hyprland never hijacks Super+Q/W while switching.
+errors=$(hyprctl configerrors)
+if [[ -n $errors ]]; then
+  echo "Hyprland config errors: $errors" >&2
+  exit 1
+fi
+for mod in 8 9; do
+  hyprctl -j binds | jq -e --argjson mod "$mod" \
+    'any(.[]; .submap == "fabaka" and .modmask == $mod and (.key | ascii_upcase) == "TAB")' >/dev/null || {
+    echo "Missing fabaka submap TAB bind (modmask=$mod)" >&2
+    exit 1
+  }
+done
+for mod in 8 64 72; do
+  hyprctl -j binds | jq -e --argjson mod "$mod" \
+    'any(.[]; .submap == "fabaka" and .modmask == $mod and .keycode == 24)' >/dev/null || {
+    echo "Missing fabaka submap Q bind (modmask=$mod, keycode=24)" >&2
+    exit 1
+  }
+  hyprctl -j binds | jq -e --argjson mod "$mod" \
+    'any(.[]; .submap == "fabaka" and .modmask == $mod and .keycode == 25)' >/dev/null || {
+    echo "Missing fabaka submap W bind (modmask=$mod, keycode=25)" >&2
+    exit 1
+  }
+done
+
+# 2. Launch a real Wayland window that refuses xdg_toplevel.close (simulating
+#    close-to-tray apps like Telegram/1Password/Discord).
+cat > "$tmp/stub.qml" <<'EOF'
+import QtQuick
+import QtQuick.Window
+
+Window {
+    visible: true
+    width: 320
+    height: 180
+    title: "FabakaQuitStub"
+    onClosing: close => {
+        close.accepted = false
+        console.log("CLOSE_IGNORED")
+    }
+}
+EOF
+
+qml6 "$tmp/stub.qml" >"$tmp/stub.log" 2>&1 &
+app_pid=$!
+wait_for_client "$app_pid"
+sleep 0.2
+
+# W (fabaka:close) only requests a window close; a close-ignoring app stays alive.
+select_window "qml"
+hyprctl eval 'hl.dispatch(hl.dsp.global("fabaka:close"))' >/dev/null
+for _ in {1..30}; do
+  if grep -q "CLOSE_IGNORED" "$tmp/stub.log"; then break; fi
+  sleep 0.05
+done
+grep -q "CLOSE_IGNORED" "$tmp/stub.log" || {
+  echo "Expected W (fabaka:close) to deliver a window close request" >&2
+  cat "$tmp/stub.log" >&2
+  exit 1
+}
+kill -0 "$app_pid" 2>/dev/null || {
+  echo "Expected close-ignoring stub to stay alive after W" >&2
+  exit 1
+}
+
+# Q (fabaka:quit) must terminate the process with SIGTERM even though it ignores close.
+select_window "qml"
+hyprctl eval 'hl.dispatch(hl.dsp.global("fabaka:quit"))' >/dev/null
+wait_for_exit "$app_pid"
+app_pid=""
+
+# 3. W (fabaka:close) still closes a normal window cleanly.
+foot -a FabakaCloseTarget sleep 15 &
+foot_pid=$!
+wait_for_client "$foot_pid"
+sleep 0.2
+select_window "fabakaclosetarget"
+hyprctl eval 'hl.dispatch(hl.dsp.global("fabaka:close"))' >/dev/null
+wait_for_exit "$foot_pid"
+foot_pid=""
+
+echo "test-quit passed"
