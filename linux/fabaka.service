@@ -1,7 +1,7 @@
 [Unit]
 Description=Fabaka Alt+Tab window switcher
 PartOf=graphical-session.target
-After=graphical-session-pre.target
+After=graphical-session.target
 ConditionEnvironment=HYPRLAND_INSTANCE_SIGNATURE
 
 [Service]
